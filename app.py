@@ -26,8 +26,23 @@ from validators_reports import (validate_report_description, validate_note_conte
                                 validate_image_file, MAX_IMAGES_PER_REPORT)
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
+def load_secret_key():
+    """The session cookie is signed with this key, so it must stay secret.
+    On Render (where DATABASE_URL is set) a missing key is a deployment mistake,
+    so the app refuses to start instead of using a public default."""
+    key = os.environ.get("SECRET_KEY")
+    if key:
+        return key
+    if os.environ.get("DATABASE_URL"):
+        raise RuntimeError("SECRET_KEY must be set in production")
+    return "dev-only-change-me"   # local development only
 
+
+app.secret_key = load_secret_key()
+IS_PRODUCTION = bool(os.environ.get("DATABASE_URL"))
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = IS_PRODUCTION
 
 def database_uri():
     """PostgreSQL on Render (DATABASE_URL), else a local SQLite file."""

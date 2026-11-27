@@ -10,6 +10,7 @@
           <span dir="auto">{{ w.road.name or "Unnamed road" }}</span>
         </a>
         <form method="post" action="{{ url_for('watchlist_delete', entry_id=w.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn remove">Remove</button>
         </form>
       </div>

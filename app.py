@@ -11,6 +11,8 @@ Run locally:   flask run --debug    ->   http://127.0.0.1:5000
 import os
 import uuid
 from functools import wraps
+import secrets
+from hmac import compare_digest
 
 import requests
 from flask import (Flask, render_template, request, redirect, url_for,
@@ -75,6 +77,27 @@ def inject_globals():
                                 if w.road.element_type == "way"}
     return {"current_user": user, "watchlist_by_osm": watchlist_by_osm}
 
+def csrf_token():
+    """One random token per session; every form must send it back."""
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_hex(32)
+        session["_csrf_token"] = token
+    return token
+
+
+app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+@app.before_request
+def check_csrf():
+    """Refuse any request that changes data unless it carries the session's token."""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        sent = request.form.get("csrf_token") or request.headers.get("X-CSRFToken", "")
+        expected = session.get("_csrf_token", "")
+        if not expected or not sent or not compare_digest(sent.encode(), expected.encode()):
+            abort(400, description="Your session expired or the form was invalid. "
+                                   "Please go back, reload the page and try again.")
 
 def login_required(view):
     @wraps(view)

@@ -88,6 +88,10 @@ def csrf_token():
 
 app.jinja_env.globals["csrf_token"] = csrf_token
 
+def wants_json():
+    """True when the caller (JavaScript) asked for a JSON answer."""
+    return request.accept_mimetypes.best == "application/json"
+
 
 @app.before_request
 def check_csrf():
@@ -96,8 +100,11 @@ def check_csrf():
         sent = request.form.get("csrf_token") or request.headers.get("X-CSRFToken", "")
         expected = session.get("_csrf_token", "")
         if not expected or not sent or not compare_digest(sent.encode(), expected.encode()):
-            abort(400, description="Your session expired or the form was invalid. "
-                                   "Please go back, reload the page and try again.")
+            message = ("Your session expired or the form was invalid. "
+                       "Please reload the page and try again.")
+            if wants_json():
+                return jsonify({"errors": {"csrf": message}}), 400
+            abort(400, description=message)
 
 def login_required(view):
     @wraps(view)
@@ -406,6 +413,8 @@ def report_new():
             if photo_error:
                 errors["photo"] = photo_error
         if errors:
+            if wants_json():
+                return jsonify({"errors": errors}), 400
             return render_template("report_form.html", errors=errors,
                                    data=data, regions=regions), 400
         report = HazardReport(user_id=session["user_id"],
@@ -417,7 +426,7 @@ def report_new():
             save_report_photo(report, photo, photo_ext)
         return redirect(url_for("report_detail", report_id=report.id))
     return render_template("report_form.html", errors={}, data={}, regions=regions)
-
+    
 @app.route("/reports")
 def reports():
     regions = {key: r["label"] for key, r in api_client.REGIONS.items()}
@@ -533,8 +542,10 @@ def note_delete(note_id):
 
 @app.errorhandler(413)
 def too_large(e):
+    if wants_json():
+        return jsonify({"errors": {"photo": "That upload is too large."}}), 413
     flash("That upload is too large.")
-    return redirect(url_for("reports"))  
+    return redirect(url_for("reports"))
 
 @app.route("/reports/<int:report_id>/images", methods=["POST"])
 @login_required

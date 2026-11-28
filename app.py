@@ -11,6 +11,8 @@ Run locally:   flask run --debug    ->   http://127.0.0.1:5000
 import os
 import uuid
 from functools import wraps
+import secrets
+from hmac import compare_digest
 
 import requests
 from flask import (Flask, render_template, request, redirect, url_for,
@@ -26,8 +28,23 @@ from validators_reports import (validate_report_description, validate_note_conte
                                 validate_image_file, MAX_IMAGES_PER_REPORT)
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
+def load_secret_key():
+    """The session cookie is signed with this key, so it must stay secret.
+    On Render (where DATABASE_URL is set) a missing key is a deployment mistake,
+    so the app refuses to start instead of using a public default."""
+    key = os.environ.get("SECRET_KEY")
+    if key:
+        return key
+    if os.environ.get("DATABASE_URL"):
+        raise RuntimeError("SECRET_KEY must be set in production")
+    return "dev-only-change-me"   # local development only
 
+
+app.secret_key = load_secret_key()
+IS_PRODUCTION = bool(os.environ.get("DATABASE_URL"))
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = IS_PRODUCTION
 
 def database_uri():
     """PostgreSQL on Render (DATABASE_URL), else a local SQLite file."""
@@ -60,6 +77,34 @@ def inject_globals():
                                 if w.road.element_type == "way"}
     return {"current_user": user, "watchlist_by_osm": watchlist_by_osm}
 
+def csrf_token():
+    """One random token per session; every form must send it back."""
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_hex(32)
+        session["_csrf_token"] = token
+    return token
+
+
+app.jinja_env.globals["csrf_token"] = csrf_token
+
+def wants_json():
+    """True when the caller (JavaScript) asked for a JSON answer."""
+    return request.accept_mimetypes.best == "application/json"
+
+
+@app.before_request
+def check_csrf():
+    """Refuse any request that changes data unless it carries the session's token."""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        sent = request.form.get("csrf_token") or request.headers.get("X-CSRFToken", "")
+        expected = session.get("_csrf_token", "")
+        if not expected or not sent or not compare_digest(sent.encode(), expected.encode()):
+            message = ("Your session expired or the form was invalid. "
+                       "Please reload the page and try again.")
+            if wants_json():
+                return jsonify({"errors": {"csrf": message}}), 400
+            abort(400, description=message)
 
 def login_required(view):
     @wraps(view)
@@ -193,7 +238,7 @@ def login():
     return render_template("login.html", errors={}, data={})
 
 
-@app.route("/logout")
+@app.route("/logout", methods=["POST"])
 def logout():
     session.clear()
     flash("You have been logged out.")
@@ -368,6 +413,8 @@ def report_new():
             if photo_error:
                 errors["photo"] = photo_error
         if errors:
+            if wants_json():
+                return jsonify({"errors": errors}), 400
             return render_template("report_form.html", errors=errors,
                                    data=data, regions=regions), 400
         report = HazardReport(user_id=session["user_id"],
@@ -379,7 +426,7 @@ def report_new():
             save_report_photo(report, photo, photo_ext)
         return redirect(url_for("report_detail", report_id=report.id))
     return render_template("report_form.html", errors={}, data={}, regions=regions)
-
+    
 @app.route("/reports")
 def reports():
     regions = {key: r["label"] for key, r in api_client.REGIONS.items()}
@@ -495,8 +542,10 @@ def note_delete(note_id):
 
 @app.errorhandler(413)
 def too_large(e):
+    if wants_json():
+        return jsonify({"errors": {"photo": "That upload is too large."}}), 413
     flash("That upload is too large.")
-    return redirect(url_for("reports"))  
+    return redirect(url_for("reports"))
 
 @app.route("/reports/<int:report_id>/images", methods=["POST"])
 @login_required

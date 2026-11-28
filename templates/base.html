@@ -4,6 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
 
   <title>{% block title %}Tari2na{% endblock %}</title>
 
@@ -28,7 +29,10 @@
         <a href="{{ url_for('watchlist') }}">My Watchlist</a>
         <a href="{{ url_for('reports') }}">Reports</a>
         <span class="who">{{ current_user.email }}</span>
-        <a href="{{ url_for('logout') }}">Log out</a>
+        <form method="post" action="{{ url_for('logout') }}" class="logout-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="nav-button">Log out</button>
+        </form>
       {% else %}
         <a href="{{ url_for('login') }}">Log in</a>
         <a href="{{ url_for('signup') }}">Sign up</a>

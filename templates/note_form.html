@@ -3,6 +3,7 @@
 {% block content %}
 <h1>Edit note</h1>
 <form method="post" action="{{ url_for('note_edit', note_id=note.id) }}" novalidate class="auth">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Note <textarea name="content" rows="3">{{ data.get('content','') }}</textarea></label>
   {% if errors.get('content') %}<span class="error">{{ errors['content'] }}</span>{% endif %}
   <button type="submit">Save changes</button>

@@ -3,6 +3,7 @@
 {% block content %}
 <h1>{{ title or "Report a pothole" }}</h1>
 <form method="post" action="{{ form_action or url_for('report_new') }}" enctype="multipart/form-data" novalidate class="auth">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Region
     <select name="region">
       <option value="">Choose...</option>

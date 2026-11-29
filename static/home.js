@@ -369,8 +369,11 @@ potholeReportForm.addEventListener('submit', async function(event) {
 
     try {
 
+        const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+
         const response = await fetch('/reports/new', {
             method: 'POST',
+            headers: { 'X-CSRFToken': csrfToken, 'Accept': 'application/json' },
             body: reportData
         });
 

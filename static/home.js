@@ -1,5 +1,4 @@
-
- // Initialize the Leaflet map centered on Lebanon
+// Initialize the Leaflet map centered on Lebanon
 const map = L.map('map').setView([33.89, 35.50], 10);
 
 // Add OpenStreetMap tiles to display the map
@@ -236,12 +235,9 @@ async function loadPotholes(region) {
 
         if (!response.ok) {
 
-            console.error('Failed to submit pothole report');
+            console.error('Failed to load pothole reports');
 
-            alert(
-                "We couldn't submit your pothole report. " +
-                "Please check the selected location and report details, then try again."
-            );
+            alert('Unable to load pothole reports for this region. Please try again.');
 
             return;
         }
@@ -517,8 +513,16 @@ potholeReportForm.addEventListener('submit', async function(event) {
         // Handle server validation errors
         if (!response.ok) {
 
-            const data = await response.json();
-            const errorMessage = Object.values(data.errors)[0];
+            const contentType = response.headers.get('content-type') || '';
+            let errorMessage = 'Unable to submit the report. Please check your details and try again.';
+
+            if (contentType.includes('application/json')) {
+                const data = await response.json();
+                errorMessage =
+                    Object.values(data.errors || {})[0] ||
+                    data.error ||
+                    errorMessage;
+            }
 
             console.error('Failed to submit pothole report');
 

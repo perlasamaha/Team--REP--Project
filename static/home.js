@@ -1,6 +1,5 @@
 
- 
-// Initialize the Leaflet map centered on Lebanon
+ // Initialize the Leaflet map centered on Lebanon
 const map = L.map('map').setView([33.89, 35.50], 10);
 
 // Add OpenStreetMap tiles to display the map
@@ -18,7 +17,90 @@ const potholesLayer = L.layerGroup().addTo(map);
 // Store the marker for the new pothole report location
 let selectedLocationMarker = null;
 
+// Store the region detected from the pothole pin
+let selectedReportRegion = null;
 
+// Track requests to prevent outdated region detection results
+let reportRegionRequestId = 0;
+
+
+// ====================================
+// AUTOMATIC REPORT REGION DETECTION
+// ====================================
+
+// Detect the region of the selected pothole location
+async function detectReportRegion(latitude, longitude) {
+
+    const currentRequestId = ++reportRegionRequestId;
+
+    // Clear the previously detected region
+    selectedReportRegion = null;
+
+    document.getElementById('selected-location-status').textContent =
+        'Detecting region for the selected pothole location...';
+
+    try {
+
+        const url = new URL('/api/locate', window.location.origin);
+
+        url.searchParams.set('lat', latitude);
+        url.searchParams.set('lon', longitude);
+
+        const response = await fetch(url);
+        const data = await response.json();
+
+        // Ignore results from older requests
+        if (currentRequestId !== reportRegionRequestId) {
+            return;
+        }
+
+        // Check whether the API request succeeded
+        if (!response.ok) {
+
+            console.error('Unable to detect report region');
+
+            document.getElementById('selected-location-status').textContent =
+                'Unable to detect the region. Please move the pin and try again.';
+
+            return;
+        }
+
+        // Store the detected region
+        selectedReportRegion = data.region;
+
+        if (selectedReportRegion !== null) {
+
+            document.getElementById('selected-location-status').textContent =
+                'Detected region: ' + data.region_label;
+
+        } else {
+
+            document.getElementById('selected-location-status').textContent =
+                'This location is outside the areas we cover. Please move the pin.';
+
+        }
+
+    } catch (error) {
+
+        // Ignore errors from outdated requests
+        if (currentRequestId !== reportRegionRequestId) {
+            return;
+        }
+
+        console.error('Unable to detect report region:', error);
+
+        document.getElementById('selected-location-status').textContent =
+            'Unable to detect the region. Please try moving the pin again.';
+
+    }
+}
+
+
+// ====================================
+// POTHOLE LOCATION SELECTION
+// ====================================
+
+// Update the selected pothole location
 function updateSelectedLocation(latitude, longitude) {
 
     // Save the coordinates in the reporting form
@@ -57,6 +139,10 @@ function updateSelectedLocation(latitude, longitude) {
         selectedLocationMarker.setLatLng([latitude, longitude]);
 
     }
+
+    // Automatically detect the region for the updated pin
+    detectReportRegion(latitude, longitude);
+
 }
 
 
@@ -72,6 +158,10 @@ map.on('click', function(event) {
 
 });
 
+
+// ====================================
+// DISPLAY REPORTED POTHOLES
+// ====================================
 
 // Display reported potholes as red circles on the map
 function displayPotholes(reports) {
@@ -108,9 +198,11 @@ function displayPotholes(reports) {
         popup.appendChild(reportTitle);
         popup.appendChild(severity);
 
+        // Create the report details link
         const detailLink = document.createElement('a');
         detailLink.href = '/reports/' + report.id;
         detailLink.textContent = 'View Report Details';
+
         popup.appendChild(detailLink);
 
         // Attach the popup to the red circle
@@ -124,9 +216,14 @@ function displayPotholes(reports) {
 }
 
 
+// ====================================
+// LOAD POTHOLE REPORTS
+// ====================================
+
 async function loadPotholes(region) {
 
     console.log('Loading potholes for region:', region);
+
     potholesLayer.clearLayers();
 
     try {
@@ -137,27 +234,36 @@ async function loadPotholes(region) {
         const response = await fetch(url);
         const data = await response.json();
 
-       if (!response.ok) {
-    console.error('Failed to submit pothole report');
+        if (!response.ok) {
 
-    alert(
-        "We couldn't submit your pothole report. " +
-        "Please check the selected location and report details, then try again."
-    );
+            console.error('Failed to submit pothole report');
 
-    return;
-}
+            alert(
+                "We couldn't submit your pothole report. " +
+                "Please check the selected location and report details, then try again."
+            );
+
+            return;
+        }
 
         displayPotholes(data.reports);
 
     } catch (error) {
 
         console.error('Unable to load pothole reports:', error);
-        alert("We couldn't retrieve the pothole reports. Please check your internet connection and try again.");
+
+        alert(
+            "We couldn't retrieve the pothole reports. " +
+            "Please check your internet connection and try again."
+        );
 
     }
 }
 
+
+// ====================================
+// ROAD SEARCH ELEMENTS
+// ====================================
 
 // Get the road search form
 const searchForm = document.getElementById('road-search-form');
@@ -171,9 +277,14 @@ const useMyLocationButton = document.getElementById('use-my-location');
 const detectedRoadStatus = document.getElementById('detected-road-status');
 
 
+// ====================================
+// USE MY LOCATION
+// ====================================
+
 useMyLocationButton.addEventListener('click', function() {
 
-    detectedRoadStatus.textContent = 'Detecting your location and nearby road...';
+    detectedRoadStatus.textContent =
+        'Detecting your location and nearby road...';
 
     // Check if geolocation is supported
     if (!navigator.geolocation) {
@@ -217,7 +328,6 @@ useMyLocationButton.addEventListener('click', function() {
                         'Unable to detect your region. Please select it manually.';
 
                     return;
-
                 }
 
                 if (data.region !== null) {
@@ -269,8 +379,15 @@ useMyLocationButton.addEventListener('click', function() {
         function(error) {
 
             console.error('Unable to retrieve location:', error.message);
-            detectedRoadStatus.textContent = 'Location unavailable. Please select a region manually.';
-            alert("We couldn't retrieve your location. Please check your location permissions and try again, or select a location manually on the map.");
+
+            detectedRoadStatus.textContent =
+                'Location unavailable. Please select a region manually.';
+
+            alert(
+                "We couldn't retrieve your location. " +
+                "Please check your location permissions and try again, " +
+                "or select a location manually on the map."
+            );
 
         }
 
@@ -279,10 +396,13 @@ useMyLocationButton.addEventListener('click', function() {
 });
 
 
+// ====================================
+// POTHOLE REPORT FORM
+// ====================================
+
 // Get the pothole reporting form
 const potholeReportForm = document.getElementById('pothole-report-form');
 const submitPotholeButton = document.getElementById('submit-pothole-button');
-
 
 potholeReportForm.addEventListener('submit', async function(event) {
 
@@ -291,7 +411,9 @@ potholeReportForm.addEventListener('submit', async function(event) {
     // Stop the browser from submitting the form
     event.preventDefault();
 
-    if (submitPotholeButton.disabled) return;
+    if (submitPotholeButton.disabled) {
+        return;
+    }
 
     // Get the selected pothole coordinates
     const latitude = document.getElementById('pothole-latitude').value;
@@ -314,6 +436,7 @@ potholeReportForm.addEventListener('submit', async function(event) {
     const reportData = new FormData(potholeReportForm);
     const description = reportData.get('description').trim();
 
+    // Check the description
     if (description === '') {
 
         alert('Please provide a description of the pothole before submitting.');
@@ -323,15 +446,18 @@ potholeReportForm.addEventListener('submit', async function(event) {
 
     reportData.set('description', description);
 
-    // Get the selected region
-    const region = document.getElementById('region').value;
+    // Get the automatically detected region
+    const region = selectedReportRegion;
 
-    // Check if a region was selected
-    if (region === '') {
+    // Check whether a valid region was detected
+    if (region === null) {
 
-        alert('Please select a region before submitting.');
+        alert(
+            'The report region is not available yet. ' +
+            'Please wait for detection or move the pin to a supported area.'
+        );
+
         return;
-
     }
 
     // Add the region to the pothole report data
@@ -348,10 +474,14 @@ potholeReportForm.addEventListener('submit', async function(event) {
 
     // Get the selected photo
     const photo = reportData.get('photo');
+
+    // Check the photo size
     if (photo && photo.size > 5 * 1024 * 1024) {
-    alert('Photo is too large. Please choose an image smaller than 5 MB.');
-    return;
-}
+
+        alert('Photo is too large. Please choose an image smaller than 5 MB.');
+        return;
+
+    }
 
     // Check whether a photo was selected
     if (photo && photo.size > 0) {
@@ -364,21 +494,29 @@ potholeReportForm.addEventListener('submit', async function(event) {
 
     }
 
+    // Disable the button while submitting
     submitPotholeButton.disabled = true;
     submitPotholeButton.textContent = 'Submitting report...';
 
     try {
 
-        const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+        // Read the CSRF token from the meta tag
+        const csrfToken =
+            document.querySelector('meta[name="csrf-token"]').content;
 
+        // Submit the pothole report
         const response = await fetch('/reports/new', {
             method: 'POST',
-            headers: { 'X-CSRFToken': csrfToken, 'Accept': 'application/json' },
+            headers: {
+                'X-CSRFToken': csrfToken,
+                'Accept': 'application/json'
+            },
             body: reportData
         });
 
+        // Handle server validation errors
         if (!response.ok) {
-            
+
             const data = await response.json();
             const errorMessage = Object.values(data.errors)[0];
 
@@ -387,9 +525,9 @@ potholeReportForm.addEventListener('submit', async function(event) {
             alert(errorMessage);
 
             return;
-
         }
 
+        // Redirect to the newly created report
         if (response.redirected && response.url.includes('/reports/')) {
 
             window.location.href = response.url;
@@ -397,6 +535,7 @@ potholeReportForm.addEventListener('submit', async function(event) {
 
         }
 
+        // Redirect to login if required
         if (response.redirected && response.url.includes('/login')) {
 
             window.location.href = response.url;
@@ -404,18 +543,26 @@ potholeReportForm.addEventListener('submit', async function(event) {
 
         }
 
+        // Handle unexpected successful responses
         console.error('Unexpected response after submitting pothole report');
 
-        alert("We couldn't confirm whether your pothole report was submitted successfully. Please check your reports before trying again to avoid submitting a duplicate.");
+        alert(
+            "We couldn't confirm whether your pothole report was submitted successfully. " +
+            "Please check your reports before trying again to avoid submitting a duplicate."
+        );
 
     } catch (error) {
 
         console.error('Unable to submit pothole report:', error);
 
-        alert("We couldn't connect to the server. Please check your internet connection and try submitting your report again.");
+        alert(
+            "We couldn't connect to the server. " +
+            "Please check your internet connection and try submitting your report again."
+        );
 
     } finally {
 
+        // Re-enable the submit button
         submitPotholeButton.disabled = false;
         submitPotholeButton.textContent = 'Submit Pothole Report';
 
@@ -424,13 +571,19 @@ potholeReportForm.addEventListener('submit', async function(event) {
 });
 
 
+// ====================================
+// ROAD SEARCH FORM
+// ====================================
+
 // Detect when the user submits the form
 searchForm.addEventListener('submit', async function(event) {
 
     // Prevent the browser from reloading the page
     event.preventDefault();
 
-    if (searchRoadsButton.disabled) return;
+    if (searchRoadsButton.disabled) {
+        return;
+    }
 
     // Check that the form submission was detected
     console.log('Search form submitted');
@@ -462,7 +615,8 @@ searchForm.addEventListener('submit', async function(event) {
         const surface = document.getElementById('surface').value;
 
         // Check whether service roads should be included
-        const includeService = document.getElementById('include-service').checked;
+        const includeService =
+            document.getElementById('include-service').checked;
 
         // Display the values in the console for testing
         console.log('Region:', region);
@@ -473,7 +627,7 @@ searchForm.addEventListener('submit', async function(event) {
         // Create the URL for the roads API
         const url = new URL('/roads', window.location.origin);
 
-        // Add the selected region (required)
+        // Add the region
         url.searchParams.set('region', region);
 
         // Add the road name if provided
@@ -523,7 +677,6 @@ searchForm.addEventListener('submit', async function(event) {
 
             }
 
-            // Display the error details in the console
             console.error('API error:', data);
             return;
 
@@ -553,10 +706,6 @@ searchForm.addEventListener('submit', async function(event) {
                 weight: 3
             });
 
-            // Create a link to the road's details page
-            const detailUrl =
-                '/road/' + road.osm_type + '/' + road.osm_id;
-
             // Create the popup elements
             const popup = document.createElement('div');
 
@@ -574,7 +723,10 @@ searchForm.addEventListener('submit', async function(event) {
             roadType.textContent =
                 'Road type: ' + (road.highway || 'Unknown');
 
-            // Create the road details link
+            // Create a link to the road's details
+            const detailUrl =
+                '/road/' + road.osm_type + '/' + road.osm_id;
+
             const detailLink = document.createElement('a');
 
             detailLink.href = detailUrl;
@@ -591,7 +743,7 @@ searchForm.addEventListener('submit', async function(event) {
             // Add the road line to the roads layer
             roadLine.addTo(roadsLayer);
 
-        }); // End of the forEach loop
+        });
 
         // Automatically zoom to all roads after drawing them
         if (roadsLayer.getLayers().length > 0) {
@@ -615,4 +767,4 @@ searchForm.addEventListener('submit', async function(event) {
 
     }
 
-}); // End of the submit event listener
+});

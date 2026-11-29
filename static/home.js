@@ -763,7 +763,7 @@ searchForm.addEventListener('submit', async function(event) {
     } finally {
 
         searchRoadsButton.disabled = false;
-        searchRoadsButton.textContent = 'Search Roads';
+        searchRoadsButton.textContent = 'Search Region';
 
     }
 
